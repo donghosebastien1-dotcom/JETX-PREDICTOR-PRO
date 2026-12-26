@@ -72,6 +72,7 @@ h1 {
     color: #38bdf8;
     font-size: 27px;
     margin: 5px;
+    text-shadow: 0 0 15px #0284c7;
 }
 
 .subtitle {
@@ -85,6 +86,7 @@ h1 {
     border-radius: 15px;
     padding: 18px;
     margin: 15px 0;
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
 }
 
 .robot-zone {
@@ -101,6 +103,7 @@ h1 {
     justify-content: center;
 }
 
+/* Lumière au sol */
 .robot-zone::before {
     content: "";
     position: absolute;
@@ -111,6 +114,23 @@ h1 {
     opacity: 0.22;
     filter: blur(18px);
     border-radius: 50%;
+    animation: groundGlow 2.5s ease-in-out infinite;
+}
+
+/* Halo lumineux derrière le robot */
+.robot-zone::after {
+    content: "";
+    position: absolute;
+    width: 170px;
+    height: 170px;
+    bottom: 45px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(56, 189, 248, 0.20),
+        transparent 70%
+    );
+    animation: haloPulse 3s ease-in-out infinite;
 }
 
 .robot {
@@ -119,9 +139,12 @@ h1 {
     width: 150px;
     height: 175px;
     object-fit: contain;
-    z-index: 2;
-    animation: robotFlight 5s ease-in-out infinite;
+    z-index: 3;
+    animation:
+        robotFlight 5s ease-in-out infinite,
+        robotGlow 2.5s ease-in-out infinite;
     filter: drop-shadow(0 0 12px #38bdf8);
+    will-change: transform, filter;
 }
 
 .flight-light {
@@ -138,36 +161,8 @@ h1 {
     opacity: 0.7;
     filter: blur(12px);
     border-radius: 50%;
+    z-index: 2;
     animation: lightFlight 5s ease-in-out infinite;
-}
-
-@keyframes robotFlight {
-    0%, 100% {
-        transform: translateY(0) scale(1);
-    }
-    15% {
-        transform: translateY(-10px);
-    }
-    40% {
-        transform: translateY(-105px) scale(0.92);
-    }
-    55% {
-        transform: translateY(-105px) scale(0.92);
-    }
-    85% {
-        transform: translateY(-5px);
-    }
-}
-
-@keyframes lightFlight {
-    0%, 100% {
-        opacity: 0.15;
-        height: 30px;
-    }
-    35%, 55% {
-        opacity: 0.9;
-        height: 120px;
-    }
 }
 
 .robot-caption {
@@ -180,6 +175,113 @@ h1 {
     font-size: 13px;
     font-weight: bold;
     letter-spacing: 2px;
+    z-index: 4;
+    animation: captionGlow 2s ease-in-out infinite;
+}
+
+/* Décollage, vol et atterrissage */
+@keyframes robotFlight {
+    0%, 100% {
+        transform: translateY(0) scale(1);
+    }
+
+    12% {
+        transform: translateY(-12px) scale(1.02);
+    }
+
+    30% {
+        transform: translateY(-55px) scale(0.98);
+    }
+
+    45%, 58% {
+        transform: translateY(-105px) scale(0.92);
+    }
+
+    72% {
+        transform: translateY(-65px) scale(0.96);
+    }
+
+    88% {
+        transform: translateY(-8px) scale(1.01);
+    }
+}
+
+/* Intensité lumineuse du robot */
+@keyframes robotGlow {
+    0%, 100% {
+        filter:
+            brightness(1)
+            drop-shadow(0 0 10px #38bdf8);
+    }
+
+    45%, 60% {
+        filter:
+            brightness(1.35)
+            drop-shadow(0 0 25px #38bdf8)
+            drop-shadow(0 0 12px #ffffff);
+    }
+}
+
+/* Rayon lumineux pendant le vol */
+@keyframes lightFlight {
+    0%, 100% {
+        opacity: 0.10;
+        height: 25px;
+    }
+
+    25% {
+        opacity: 0.45;
+        height: 65px;
+    }
+
+    45%, 60% {
+        opacity: 0.95;
+        height: 135px;
+    }
+
+    80% {
+        opacity: 0.4;
+        height: 60px;
+    }
+}
+
+/* Lumière au sol */
+@keyframes groundGlow {
+    0%, 100% {
+        opacity: 0.15;
+        transform: scaleX(0.8);
+    }
+
+    50% {
+        opacity: 0.65;
+        transform: scaleX(1.3);
+    }
+}
+
+/* Halo derrière le robot */
+@keyframes haloPulse {
+    0%, 100% {
+        opacity: 0.35;
+        transform: scale(0.8);
+    }
+
+    50% {
+        opacity: 1;
+        transform: scale(1.15);
+    }
+}
+
+/* Texte lumineux */
+@keyframes captionGlow {
+    0%, 100% {
+        opacity: 0.65;
+        text-shadow: 0 0 3px #38bdf8;
+    }
+
+    50% {
+        opacity: 1;
+        text-shadow: 0 0 15px #38bdf8;
+    }
 }
 
 .big {
@@ -191,7 +293,7 @@ h1 {
 }
 
 button {
-    background: #0284c7;
+    background: linear-gradient(135deg, #0284c7, #075985);
     color: white;
     border: 0;
     border-radius: 9px;
@@ -199,6 +301,11 @@ button {
     width: 100%;
     font-weight: bold;
     font-size: 16px;
+    cursor: pointer;
+}
+
+button:active {
+    transform: scale(0.98);
 }
 
 input {
@@ -209,6 +316,7 @@ input {
     background: #07111f;
     color: white;
     margin: 10px 0;
+    font-size: 16px;
 }
 
 .stat {
@@ -234,6 +342,16 @@ li {
     text-align: center;
     font-size: 12px;
     margin-top: 12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .robot,
+    .flight-light,
+    .robot-zone::before,
+    .robot-zone::after,
+    .robot-caption {
+        animation: none;
+    }
 }
 </style>
 </head>
