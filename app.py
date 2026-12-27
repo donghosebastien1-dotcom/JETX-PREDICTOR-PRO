@@ -1,48 +1,103 @@
+
 import os
 import sqlite3
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from statistics import median, mean
 
-from flask import Flask, request, redirect, url_for, render_template_string
+from flask import (
+    Flask, request, redirect, url_for,
+    render_template_string, jsonify, flash
+)
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "jetx-predictor-secret")
+app.secret_key = os.environ.get(
+    "SECRET_KEY", "jetx-predictor-secret"
+)
 
-DB_PATH = os.environ.get("JETX_DB_PATH", "/tmp/jetx_history.db")
+DB_PATH = os.environ.get("JETX_DB_PATH", "jetx_history.db")
 TZ = ZoneInfo("Africa/Abidjan")
 
 
-def get_db():
+# ==========================================
+# BASE DE DONNEES
+# ==========================================
+
+def now_local():
+    return datetime.now(TZ)
+
+
+def db():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 
 def init_db():
-    with get_db() as conn:
-        conn.execute("""
+    with db() as con:
+        con.execute("""
             CREATE TABLE IF NOT EXISTS results (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                multiplier REAL NOT NULL,
-                created_at TEXT NOT NULL
+                multiplier REAL NOT NULL CHECK(multiplier > 0),
+                created_at TEXT NOT NULL,
+                source TEXT NOT NULL DEFAULT 'Saisie manuelle'
             )
         """)
 
 
-def get_results():
-    with get_db() as conn:
-        return conn.execute(
-            "SELECT * FROM results ORDER BY id DESC LIMIT 500"
-        ).fetchall()
+def get_results(limit=None):
+    with db() as con:
+        if limit:
+            rows = con.execute(
+                "SELECT * FROM results ORDER BY id DESC LIMIT ?",
+                (limit,)
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM results ORDER BY id DESC"
+            ).fetchall()
+
+    return list(rows)
 
 
-PAGE = """
+# ==========================================
+# STATISTIQUES HISTORIQUES
+# ==========================================
+
+def stats_for(values):
+    if not values:
+        return None
+
+    n = len(values)
+
+    low = sum(v < 2 for v in values)
+    mid = sum(2 <= v < 5 for v in values)
+    high = sum(v >= 5 for v in values)
+
+    return {
+        "n": n,
+        "mean": mean(values),
+        "median": median(values),
+        "min": min(values),
+        "max": max(values),
+        "low_pct": low * 100 / n,
+        "mid_pct": mid * 100 / n,
+        "high_pct": high * 100 / n
+    }
+
+
+# ==========================================
+# INTERFACE DU TABLEAU DE BORD
+# ==========================================
+
+TEMPLATE = r"""
 <!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport"
+      content="width=device-width, initial-scale=1">
+
 <title>JETX PREDICTOR PRO</title>
 
 <style>
@@ -52,306 +107,308 @@ PAGE = """
 
 body {
     margin: 0;
-    padding: 15px;
-    background: #06101e;
-    color: #eef5ff;
+    padding: 18px 12px 35px;
+    background:
+        radial-gradient(circle at top, #192b4d, #050914 65%);
+    color: #f5f7ff;
     font-family: Arial, sans-serif;
 }
 
 .container {
-    max-width: 650px;
+    max-width: 760px;
     margin: auto;
 }
 
 header {
     text-align: center;
-    padding: 18px 5px;
+    padding: 16px 8px;
 }
 
-h1 {
-    color: #38bdf8;
+header h1 {
+    color: #ff4545;
     font-size: 27px;
-    margin: 5px;
-    text-shadow: 0 0 15px #0284c7;
+    margin: 0 0 8px;
+    letter-spacing: 1px;
+    text-shadow: 0 0 15px #ff2020;
 }
 
-.subtitle {
-    color: #a9bad0;
-    font-size: 14px;
+header p {
+    color: #aab9d5;
+    font-size: 13px;
+}
+
+.clock {
+    color: #ff7777;
+    font-size: 13px;
+    margin-top: 10px;
 }
 
 .card {
-    background: #122238;
-    border: 1px solid #29425e;
-    border-radius: 15px;
+    background: rgba(13, 25, 47, 0.95);
+    border: 1px solid #263e65;
+    border-radius: 17px;
     padding: 18px;
     margin: 15px 0;
-    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.2);
+    box-shadow: 0 8px 25px rgba(0,0,0,.25);
 }
+
+.card h2 {
+    font-size: 16px;
+    color: #ff7777;
+    text-align: center;
+    margin-top: 0;
+}
+
+/* ROBOT ET VOL HORIZONTAL */
 
 .robot-zone {
-    height: 265px;
     position: relative;
+    height: 190px;
+    margin: 8px 0 15px;
     overflow: hidden;
-    border-radius: 16px;
-    background:
-        radial-gradient(ellipse at center bottom,
-        #123e67 0%, #0a1c32 48%, #06101e 100%);
-    border: 1px solid #24527b;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: center;
-}
-
-/* Lumière au sol */
-.robot-zone::before {
-    content: "";
-    position: absolute;
-    bottom: 15px;
-    width: 145px;
-    height: 20px;
-    background: #38bdf8;
-    opacity: 0.22;
-    filter: blur(18px);
-    border-radius: 50%;
-    animation: groundGlow 2.5s ease-in-out infinite;
-}
-
-/* Halo lumineux derrière le robot */
-.robot-zone::after {
-    content: "";
-    position: absolute;
-    width: 170px;
-    height: 170px;
-    bottom: 45px;
-    border-radius: 50%;
-    background: radial-gradient(
-        circle,
-        rgba(56, 189, 248, 0.20),
-        transparent 70%
-    );
-    animation: haloPulse 3s ease-in-out infinite;
-}
-
-.robot {
-    position: absolute;
-    bottom: 25px;
-    width: 150px;
-    height: 175px;
-    object-fit: contain;
-    z-index: 3;
-    animation:
-        robotFlight 5s ease-in-out infinite,
-        robotGlow 2.5s ease-in-out infinite;
-    filter: drop-shadow(0 0 12px #38bdf8);
-    will-change: transform, filter;
-}
-
-.flight-light {
-    position: absolute;
-    bottom: 15px;
-    width: 35px;
-    height: 105px;
-    background: linear-gradient(
-        to top,
-        transparent,
-        #38bdf8,
-        #ffffff
-    );
-    opacity: 0.7;
-    filter: blur(12px);
-    border-radius: 50%;
-    z-index: 2;
-    animation: lightFlight 5s ease-in-out infinite;
+    border-radius: 15px;
+    background:
+        radial-gradient(ellipse, #182d50 0%, #071020 75%);
+    border: 1px solid #344d70;
 }
 
 .robot-caption {
     position: absolute;
     top: 12px;
-    left: 0;
-    right: 0;
+    width: 100%;
     text-align: center;
-    color: #7dd3fc;
-    font-size: 13px;
+    color: #ff6262;
+    font-size: 12px;
     font-weight: bold;
     letter-spacing: 2px;
-    z-index: 4;
-    animation: captionGlow 2s ease-in-out infinite;
+    text-shadow: 0 0 10px red;
 }
 
-/* Décollage, vol et atterrissage */
+.flight-track {
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    top: 50%;
+    height: 3px;
+    transform: translateY(-50%);
+    background: linear-gradient(
+        90deg,
+        transparent,
+        #ff2525,
+        #ffaaaa,
+        #ff2525,
+        transparent
+    );
+    box-shadow: 0 0 12px #ff2020;
+    opacity: .65;
+}
+
+.robot {
+    position: absolute;
+    width: 112px;
+    height: 112px;
+    object-fit: contain;
+    left: 50%;
+    top: 50%;
+    margin-left: -56px;
+    margin-top: -48px;
+    z-index: 2;
+
+    filter:
+        hue-rotate(135deg)
+        saturate(2)
+        drop-shadow(0 0 12px #ff2020);
+
+    animation: robotFlight 5s ease-in-out infinite;
+}
+
 @keyframes robotFlight {
-    0%, 100% {
-        transform: translateY(0) scale(1);
+    0% {
+        transform: translateX(-105px);
     }
 
-    12% {
-        transform: translateY(-12px) scale(1.02);
+    50% {
+        transform: translateX(105px);
     }
 
-    30% {
-        transform: translateY(-55px) scale(0.98);
-    }
-
-    45%, 58% {
-        transform: translateY(-105px) scale(0.92);
-    }
-
-    72% {
-        transform: translateY(-65px) scale(0.96);
-    }
-
-    88% {
-        transform: translateY(-8px) scale(1.01);
+    100% {
+        transform: translateX(-105px);
     }
 }
 
-/* Intensité lumineuse du robot */
-@keyframes robotGlow {
-    0%, 100% {
-        filter:
-            brightness(1)
-            drop-shadow(0 0 10px #38bdf8);
-    }
-
-    45%, 60% {
-        filter:
-            brightness(1.35)
-            drop-shadow(0 0 25px #38bdf8)
-            drop-shadow(0 0 12px #ffffff);
-    }
+.flight-light {
+    position: absolute;
+    width: 100px;
+    height: 5px;
+    border-radius: 50%;
+    background: #ff3333;
+    filter: blur(9px);
+    animation: lightFlight 5s ease-in-out infinite;
 }
 
-/* Rayon lumineux pendant le vol */
 @keyframes lightFlight {
-    0%, 100% {
-        opacity: 0.10;
-        height: 25px;
-    }
-
-    25% {
-        opacity: 0.45;
-        height: 65px;
-    }
-
-    45%, 60% {
-        opacity: 0.95;
-        height: 135px;
-    }
-
-    80% {
-        opacity: 0.4;
-        height: 60px;
-    }
-}
-
-/* Lumière au sol */
-@keyframes groundGlow {
-    0%, 100% {
-        opacity: 0.15;
-        transform: scaleX(0.8);
+    0% {
+        transform: translateX(-105px);
     }
 
     50% {
-        opacity: 0.65;
-        transform: scaleX(1.3);
-    }
-}
-
-/* Halo derrière le robot */
-@keyframes haloPulse {
-    0%, 100% {
-        opacity: 0.35;
-        transform: scale(0.8);
+        transform: translateX(105px);
     }
 
-    50% {
-        opacity: 1;
-        transform: scale(1.15);
+    100% {
+        transform: translateX(-105px);
     }
-}
-
-/* Texte lumineux */
-@keyframes captionGlow {
-    0%, 100% {
-        opacity: 0.65;
-        text-shadow: 0 0 3px #38bdf8;
-    }
-
-    50% {
-        opacity: 1;
-        text-shadow: 0 0 15px #38bdf8;
-    }
-}
-
-.big {
-    font-size: 38px;
-    color: #38bdf8;
-    font-weight: bold;
-    text-align: center;
-    margin: 12px;
-}
-
-button {
-    background: linear-gradient(135deg, #0284c7, #075985);
-    color: white;
-    border: 0;
-    border-radius: 9px;
-    padding: 14px;
-    width: 100%;
-    font-weight: bold;
-    font-size: 16px;
-    cursor: pointer;
-}
-
-button:active {
-    transform: scale(0.98);
-}
-
-input {
-    width: 100%;
-    padding: 14px;
-    border-radius: 8px;
-    border: 1px solid #45617e;
-    background: #07111f;
-    color: white;
-    margin: 10px 0;
-    font-size: 16px;
-}
-
-.stat {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-    padding: 10px 0;
-    border-bottom: 1px solid #29425e;
-}
-
-.small {
-    font-size: 12px;
-    color: #9fb2c9;
-    line-height: 1.5;
-}
-
-li {
-    padding: 7px 0;
-}
-
-.status {
-    color: #fbbf24;
-    text-align: center;
-    font-size: 12px;
-    margin-top: 12px;
 }
 
 @media (prefers-reduced-motion: reduce) {
     .robot,
-    .flight-light,
-    .robot-zone::before,
-    .robot-zone::after,
-    .robot-caption {
+    .flight-light {
         animation: none;
     }
+}
+
+/* FENETRE DU RESULTAT */
+
+.result-window {
+    text-align: center;
+    padding: 17px;
+    border: 1px solid #ff3939;
+    border-radius: 14px;
+    background: linear-gradient(135deg, #260d18, #10172c);
+    box-shadow:
+        0 0 18px rgba(255, 35, 35, .2),
+        inset 0 0 15px rgba(255, 35, 35, .08);
+}
+
+.result-label {
+    color: #ff8888;
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 2px;
+}
+
+.big {
+    color: #ff4545;
+    font-size: 38px;
+    font-weight: bold;
+    margin: 12px 0;
+    text-shadow: 0 0 18px #ff2525;
+}
+
+.small {
+    color: #b8c5db;
+    font-size: 12px;
+    line-height: 1.6;
+}
+
+/* FORMULAIRE */
+
+input {
+    width: 100%;
+    padding: 14px;
+    border-radius: 10px;
+    border: 1px solid #526987;
+    background: #071020;
+    color: white;
+    font-size: 17px;
+    margin: 10px 0;
+}
+
+button {
+    width: 100%;
+    padding: 14px;
+    border: none;
+    border-radius: 10px;
+    background: linear-gradient(90deg, #b90020, #ff3535);
+    color: white;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+    box-shadow: 0 0 14px rgba(255, 30, 30, .3);
+}
+
+button:active {
+    transform: scale(.98);
+}
+
+.message {
+    text-align: center;
+    color: #ffaaaa;
+    font-size: 13px;
+    margin: 10px 0;
+}
+
+/* STATISTIQUES */
+
+.stats-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.stat {
+    background: #101e35;
+    border: 1px solid #2a4265;
+    border-radius: 12px;
+    padding: 13px 8px;
+    text-align: center;
+}
+
+.stat-label {
+    color: #aab9d5;
+    font-size: 11px;
+}
+
+.stat-value {
+    color: #ff7777;
+    font-size: 22px;
+    font-weight: bold;
+    margin-top: 8px;
+}
+
+.bar {
+    height: 9px;
+    border-radius: 20px;
+    background: #25354d;
+    overflow: hidden;
+    margin: 8px 0 15px;
+}
+
+.bar-fill {
+    height: 100%;
+    background: #ff4545;
+    border-radius: 20px;
+}
+
+.line {
+    color: #d4def0;
+    font-size: 13px;
+    margin: 12px 0;
+}
+
+.history-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 11px 4px;
+    border-bottom: 1px solid #293a55;
+    font-size: 12px;
+}
+
+.history-value {
+    color: #ff7777;
+    font-weight: bold;
+}
+
+footer {
+    text-align: center;
+    color: #8998b1;
+    font-size: 11px;
+    line-height: 1.6;
+    margin-top: 22px;
 }
 </style>
 </head>
@@ -361,198 +418,319 @@ li {
 
 <header>
     <h1>🤖 JETX PREDICTOR PRO</h1>
-    <div class="subtitle">
-        Analyse statistique JetX — 1WIN Côte d'Ivoire
+    <p>Analyse statistique JetX — 1WIN Côte d'Ivoire</p>
+    <div class="clock">
+        Heure d'Abidjan : <span id="clock">--:--:--</span>
     </div>
 </header>
 
-<div class="robot-zone">
-    <div class="robot-caption">ROBOT EN ANALYSE</div>
-    <div class="flight-light"></div>
-    <img
-        class="robot"
-        src="/static/mascotte.svg"
-        alt="Robot JETX PREDICTOR PRO"
-    >
+{% with messages = get_flashed_messages() %}
+{% if messages %}
+    {% for m in messages %}
+        <div class="message">{{ m }}</div>
+    {% endfor %}
+{% endif %}
+{% endwith %}
+
+<div class="card">
+    <h2>ROBOT JETX EN VOL</h2>
+
+    <div class="robot-zone">
+        <div class="robot-caption">ROBOT EN ANALYSE</div>
+        <div class="flight-track"></div>
+        <div class="flight-light"></div>
+
+        <img
+            class="robot"
+            src="/static/mascotte.svg"
+            alt="Robot rouge JETX"
+        >
+    </div>
+
+    <div class="result-window">
+        <div class="result-label">PRÉDICTION STATISTIQUE</div>
+
+        <div class="big">
+            {% if prediction is not none %}
+                {{ "%.2f"|format(prediction) }}x
+            {% else %}
+                En attente
+            {% endif %}
+        </div>
+
+        <p class="small">
+            Médiane des {{ sample_n }} derniers résultats enregistrés.
+            Cette valeur décrit l'historique et ne prédit pas le prochain tour.
+        </p>
+    </div>
 </div>
 
 <div class="card">
-    <h2>PRÉDICTION STATISTIQUE</h2>
-    <div class="big">{{ prediction }}</div>
-    <p class="small">
-        Médiane des 100 derniers multiplicateurs enregistrés.
-        Cette valeur décrit l'historique et ne prédit pas le prochain tour.
-    </p>
-    <div class="status">ANIMATION DU ROBOT EN COURS</div>
-</div>
+    <h2>ENREGISTRER UN RÉSULTAT</h2>
 
-<div class="card">
-    <h2>Enregistrer un résultat</h2>
-    <form method="POST" action="/ajouter">
+    <form action="/add" method="POST">
+        <label for="multiplier" class="small">
+            Multiplicateur observé
+        </label>
+
         <input
-            type="number"
+            id="multiplier"
+            type="text"
             name="multiplier"
-            step="0.01"
-            min="1"
+            inputmode="decimal"
             placeholder="Exemple : 2.45"
             required
         >
+
         <button type="submit">
             ENREGISTRER LE RÉSULTAT
         </button>
     </form>
+
+    <p class="small">
+        Seuls les résultats réellement observés doivent être enregistrés.
+    </p>
 </div>
 
 <div class="card">
-    <h2>Statistiques historiques</h2>
+    <h2>STATISTIQUES HISTORIQUES</h2>
 
-    <div class="stat">
-        <span>Résultats enregistrés</span>
-        <strong>{{ total }}</strong>
-    </div>
+    <div class="stats-grid">
+        <div class="stat">
+            <div class="stat-label">Résultats enregistrés</div>
+            <div class="stat-value">{{ total }}</div>
+        </div>
 
-    <div class="stat">
-        <span>Moyenne historique</span>
-        <strong>{{ moyenne }}</strong>
-    </div>
+        <div class="stat">
+            <div class="stat-label">Moyenne historique</div>
+            <div class="stat-value">
+                {% if stats %}
+                    {{ "%.2f"|format(stats.mean) }}x
+                {% else %}
+                    —
+                {% endif %}
+            </div>
+        </div>
 
-    <div class="stat">
-        <span>Minimum</span>
-        <strong>{{ minimum }}</strong>
-    </div>
+        <div class="stat">
+            <div class="stat-label">Minimum</div>
+            <div class="stat-value">
+                {% if stats %}
+                    {{ "%.2f"|format(stats.min) }}x
+                {% else %}
+                    —
+                {% endif %}
+            </div>
+        </div>
 
-    <div class="stat">
-        <span>Maximum</span>
-        <strong>{{ maximum }}</strong>
-    </div>
-
-    <div class="stat">
-        <span>Fréquence ≥ 2x</span>
-        <strong>{{ frequence }}</strong>
-    </div>
-
-    <div class="stat">
-        <span>Qualité de l'échantillon</span>
-        <strong>{{ confiance }}</strong>
+        <div class="stat">
+            <div class="stat-label">Maximum</div>
+            <div class="stat-value">
+                {% if stats %}
+                    {{ "%.2f"|format(stats.max) }}x
+                {% else %}
+                    —
+                {% endif %}
+            </div>
+        </div>
     </div>
 </div>
 
 <div class="card">
-    <h2>Derniers résultats enregistrés</h2>
+    <h2>RÉPARTITION HISTORIQUE</h2>
 
-    {% if results %}
-    <ol>
-        {% for r in results %}
-        <li>
-            {{ "%.2f"|format(r["multiplier"]) }}x
-            — {{ r["created_at"] }}
-        </li>
-        {% endfor %}
-    </ol>
+    {% if stats %}
+        <div class="line">
+            Moins de 2x : {{ "%.1f"|format(stats.low_pct) }}%
+        </div>
+        <div class="bar">
+            <div class="bar-fill"
+                 style="width:{{ stats.low_pct }}%"></div>
+        </div>
+
+        <div class="line">
+            De 2x à moins de 5x :
+            {{ "%.1f"|format(stats.mid_pct) }}%
+        </div>
+        <div class="bar">
+            <div class="bar-fill"
+                 style="width:{{ stats.mid_pct }}%"></div>
+        </div>
+
+        <div class="line">
+            5x et plus : {{ "%.1f"|format(stats.high_pct) }}%
+        </div>
+        <div class="bar">
+            <div class="bar-fill"
+                 style="width:{{ stats.high_pct }}%"></div>
+        </div>
+
+        <p class="small">
+            Volume analysé : {{ stats.n }} résultats.
+            Ces proportions décrivent uniquement l'historique.
+        </p>
     {% else %}
-    <p>Aucun résultat enregistré pour le moment.</p>
+        <p class="small">En attente de données.</p>
     {% endif %}
 </div>
 
-<p class="small">
-    Source : saisie manuelle.
-    Aucun collecteur automatique n'est connecté.
-    Les jeux Crash sont aléatoires.
-    Les statistiques historiques ne garantissent aucun résultat futur.
-</p>
+<div class="card">
+    <h2>DERNIERS RÉSULTATS ENREGISTRÉS</h2>
+
+    {% if results %}
+        {% for r in results %}
+            <div class="history-item">
+                <span class="history-value">
+                    {{ "%.2f"|format(r["multiplier"]) }}x
+                </span>
+                <span>{{ r["created_at"] }}</span>
+                <span>{{ r["source"] }}</span>
+            </div>
+        {% endfor %}
+    {% else %}
+        <p class="small">
+            Aucun résultat enregistré pour le moment.
+        </p>
+    {% endif %}
+</div>
+
+<footer>
+    JETX PREDICTOR PRO • 1WIN Côte d'Ivoire<br>
+    Source : saisie manuelle. Aucun collecteur automatique n'est connecté.
+    Les jeux Crash sont aléatoires. Les statistiques historiques ne garantissent
+    aucun résultat futur.
+</footer>
 
 </div>
+
+<script>
+function updateClock() {
+    const now = new Date();
+
+    document.getElementById("clock").textContent =
+        now.toLocaleTimeString("fr-FR", {
+            timeZone: "Africa/Abidjan",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit"
+        });
+}
+
+updateClock();
+setInterval(updateClock, 1000);
+</script>
+
 </body>
 </html>
 """
 
 
+# ==========================================
+# PAGE PRINCIPALE
+# ==========================================
+
 @app.route("/", methods=["GET"])
-def accueil():
-    results = get_results()
-    values = [float(r["multiplier"]) for r in results]
+def index():
+    results = get_results(30)
+    all_rows = get_results()
+
+    # Les résultats sont classés du plus récent au plus ancien.
+    values = [
+        float(r["multiplier"])
+        for r in all_rows
+    ]
+
+    sample = values[:100]
+    stats = stats_for(sample)
+
+    prediction = median(sample) if sample else None
     total = len(values)
 
-    prediction = (
-        f"{median(values[:100]):.2f}x"
-        if values else "En attente"
-    )
-
-    moyenne = f"{mean(values):.2f}x" if values else "—"
-    minimum = f"{min(values):.2f}x" if values else "—"
-    maximum = f"{max(values):.2f}x" if values else "—"
-
-    frequence = (
-        f"{sum(v >= 2 for v in values) / total * 100:.1f}%"
-        if total else "—"
-    )
-
-    if total < 30:
-        confiance = "Faible"
-    elif total < 100:
-        confiance = "Moyenne"
-    else:
-        confiance = "Échantillon important"
-
     return render_template_string(
-        PAGE,
+        TEMPLATE,
         results=results,
+        stats=stats,
         prediction=prediction,
-        total=total,
-        moyenne=moyenne,
-        minimum=minimum,
-        maximum=maximum,
-        frequence=frequence,
-        confiance=confiance
+        sample_n=len(sample),
+        total=total
     )
 
 
-@app.route("/ajouter", methods=["POST"])
-def ajouter():
+# ==========================================
+# ENREGISTREMENT D'UN MULTIPLICATEUR
+# ==========================================
+
+@app.route("/add", methods=["POST"])
+def add_result():
+    raw = request.form.get(
+        "multiplier", ""
+    ).replace(",", ".").strip()
+
     try:
-        valeur = float(request.form.get("multiplier", ""))
+        value = float(raw)
 
-        if not 1 <= valeur <= 100000:
-            return "Valeur invalide.", 400
+        if value <= 0 or value > 100000:
+            raise ValueError()
 
-        maintenant = datetime.now(TZ).strftime(
-            "%d/%m/%Y %H:%M:%S"
+    except ValueError:
+        flash("Veuillez saisir un multiplicateur positif valide.")
+        return redirect(url_for("index"))
+
+    timestamp = now_local().strftime(
+        "%Y-%m-%d %H:%M:%S"
+    )
+
+    with db() as con:
+        con.execute(
+            """
+            INSERT INTO results
+            (multiplier, created_at, source)
+            VALUES (?, ?, ?)
+            """,
+            (value, timestamp, "Saisie manuelle")
         )
 
-        with get_db() as conn:
-            conn.execute(
-                """
-                INSERT INTO results (multiplier, created_at)
-                VALUES (?, ?)
-                """,
-                (valeur, maintenant)
-            )
+    flash(f"Résultat {value:.2f}x enregistré.")
+    return redirect(url_for("index"))
 
-        return redirect(url_for("accueil"))
 
-    except (ValueError, TypeError):
-        return "Veuillez saisir un multiplicateur valide.", 400
-
+# ==========================================
+# ETAT DE L'APPLICATION
+# ==========================================
 
 @app.route("/api/status")
 def status():
-    return {
+    rows = get_results()
+
+    return jsonify({
         "application": "JETX PREDICTOR PRO",
+        "version": "2.0",
         "status": "OK",
         "plateforme": "1WIN Côte d'Ivoire",
         "jeu": "JetX",
+        "resultats_enregistres": len(rows),
         "source_donnees": "Saisie manuelle",
-        "collecteur_connecte": False,
-        "robot_animation": True
-    }
+        "collecteur_automatique": False,
+        "robot_animation": "Vol horizontal rouge",
+        "timezone": "Africa/Abidjan"
+    })
 
+
+@app.route("/health")
+def health():
+    return jsonify({"status": "ok"})
+
+
+# ==========================================
+# DEMARRAGE
+# ==========================================
 
 init_db()
-
 
 if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
-        port=int(os.environ.get("PORT", 10000))
+        port=int(os.environ.get("PORT", 10000)),
+        debug=False
     )
     
