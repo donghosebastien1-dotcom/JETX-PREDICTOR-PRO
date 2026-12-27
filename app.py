@@ -2,24 +2,16 @@ import os
 import sqlite3
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from statistics import mean, median
-
-from flask import (
-    Flask, request, redirect, url_for,
-    render_template_string, jsonify
-)
+from statistics import median, mean
+from flask import Flask, request, redirect, render_template_string, jsonify
 
 app = Flask(__name__)
-
-APP_NAME = "JETX PREDICTOR PRO"
-PLATEFORME = "1WIN Côte d'Ivoire"
-JEU = "JetX"
+DB = os.environ.get("JETX_DB_PATH", "/tmp/jetx_history.db")
 TZ = ZoneInfo("Africa/Abidjan")
-DB_PATH = os.environ.get("JETX_DB_PATH", "jetx_history.db")
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
+def connect():
+    conn = sqlite3.connect(DB)
     conn.row_factory = sqlite3.Row
     conn.execute("""
         CREATE TABLE IF NOT EXISTS results (
@@ -28,41 +20,36 @@ def get_db():
             created_at TEXT NOT NULL
         )
     """)
-    conn.commit()
     return conn
 
 
-def get_results():
-    conn = get_db()
-    rows = conn.execute("""
-        SELECT multiplier, created_at
-        FROM results
-        ORDER BY id DESC
-        LIMIT 100
-    """).fetchall()
+def history(limit=100):
+    conn = connect()
+    rows = conn.execute(
+        "SELECT * FROM results ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
     conn.close()
-    return rows
+    return [dict(r) for r in rows]
 
 
-def get_stats(values):
-    if not values:
-        return {
-            "total": 0, "average": None, "median": None,
-            "minimum": None, "maximum": None,
-            "under2": 0, "between2and5": 0, "over5": 0
-        }
+def stats():
+    values = [float(r["multiplier"]) for r in history(100)]
+    n = len(values)
 
-    total = len(values)
-    return {
-        "total": total,
-        "average": mean(values),
-        "median": median(values),
-        "minimum": min(values),
-        "maximum": max(values),
-        "under2": sum(v < 2 for v in values) / total * 100,
-        "between2and5": sum(2 <= v < 5 for v in values) / total * 100,
-        "over5": sum(v >= 5 for v in values) / total * 100
-    }
+    if not n:
+        return dict(pred=None, avg=None, med=None, low=None,
+                    high=None, freq=0, confidence=0, count=0)
+
+    return dict(
+        pred=median(values),
+        avg=mean(values),
+        med=median(values),
+        low=min(values),
+        high=max(values),
+        freq=100 * sum(v >= 2 for v in values) / n,
+        confidence=min(n, 100),
+        count=n
+    )
 
 
 PAGE = """
@@ -72,448 +59,201 @@ PAGE = """
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JETX PREDICTOR PRO</title>
-
 <style>
-* { box-sizing: border-box; }
-
-body {
-    margin: 0;
-    padding: 15px;
-    background: #080d18;
-    color: #f5f7fb;
-    font-family: Arial, sans-serif;
+*{box-sizing:border-box}
+body{margin:0;padding:12px;background:#10141e;color:#fff;font-family:Arial}
+main{max-width:700px;margin:auto}
+header{padding:12px 4px 18px}
+h1{font-size:21px;margin:0;color:#fff}
+small,.muted{color:#9ba7ba;font-size:11px}
+.card{background:#1c2432;border:1px solid #303b4c;border-radius:16px;padding:15px;margin-bottom:13px}
+h2{font-size:12px;color:#ff6978;letter-spacing:1px;margin:0 0 12px}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pred{background:#321c28;border:1px solid #873344}
+.number{font-size:42px;font-weight:bold;color:#fff;margin:12px 0}
+.bar{height:8px;background:#10141e;border-radius:10px;overflow:hidden;margin:8px 0}
+.fill{height:100%;background:linear-gradient(90deg,#ed2638,#ff9850)}
+.robotbox{background:#111824;border-radius:12px;padding:10px;overflow:hidden}
+.robotzone{height:125px;position:relative;overflow:hidden}
+.robot{position:absolute;width:110px;height:105px;object-fit:contain;left:3%;top:8px}
+.robotzone.active .robot{animation:flight 6s ease-in-out both}
+@keyframes flight{
+0%{left:3%;top:8px;transform:scaleX(1)}
+20%{left:25%;top:0;transform:scaleX(1)}
+43%{left:65%;top:-3px;transform:scaleX(1)}
+50%{left:68%;top:-3px;transform:scaleX(-1)}
+75%{left:35%;top:5px;transform:scaleX(-1)}
+100%{left:3%;top:8px;transform:scaleX(1)}
 }
-
-.container { max-width: 650px; margin: auto; }
-
-header { text-align: center; padding: 15px 5px; }
-
-h1 { font-size: 25px; color: #ff414b; margin: 5px; }
-
-.subtitle { color: #aeb9ca; font-size: 13px; }
-
-.card {
-    background: #121c2d;
-    border: 1px solid #29364c;
-    border-radius: 15px;
-    padding: 17px;
-    margin: 14px 0;
-}
-
-h2 { font-size: 17px; margin: 0 0 12px; }
-
-.robot-zone {
-    position: relative;
-    width: 100%;
-    height: 220px;
-    overflow: hidden;
-    border-radius: 14px;
-    border: 1px solid #34435b;
-    background:
-        radial-gradient(ellipse at 75% 20%, #26344e 0%, transparent 50%),
-        linear-gradient(145deg, #101c31, #070d18);
-}
-
-.robot-zone::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background-image:
-        radial-gradient(circle, #fff 1px, transparent 1.5px),
-        radial-gradient(circle, #ff5365 1px, transparent 1.5px);
-    background-size: 57px 49px, 91px 73px;
-    opacity: .32;
-}
-
-.point {
-    position: absolute;
-    z-index: 4;
-    font-size: 10px;
-    font-weight: bold;
-    color: #ff7a85;
-}
-
-.point-b { left: 8px; bottom: 9px; }
-.point-a { right: 8px; top: 9px; }
-
-.robot {
-    position: absolute;
-    z-index: 3;
-    width: 125px;
-    height: 125px;
-    object-fit: contain;
-    left: 5%;
-    top: 68%;
-    transform: translateY(-50%);
-    filter: drop-shadow(0 0 10px #ff263e);
-}
-
-.robot-zone.active .robot {
-    animation: robotFlight 6s ease-in-out forwards;
-}
-
-.flight-trail {
-    position: absolute;
-    z-index: 2;
-    left: 5%;
-    top: 73%;
-    width: 0;
-    height: 4px;
-    border-radius: 50%;
-    background: linear-gradient(
-        90deg, transparent, #ff263e, #ffb15c
-    );
-    box-shadow: 0 0 14px #ff263e;
-    opacity: 0;
-}
-
-.robot-zone.active .flight-trail {
-    animation: trailFlight 6s ease-in-out forwards;
-}
-
-@keyframes robotFlight {
-    0% {
-        left: 5%;
-        top: 68%;
-        transform: translateY(-50%) rotate(0deg) scaleX(1);
-    }
-    15% {
-        left: 15%;
-        top: 55%;
-        transform: translateY(-50%) rotate(-10deg) scaleX(1);
-    }
-    40% {
-        left: 58%;
-        top: 23%;
-        transform: translateY(-50%) rotate(-10deg) scaleX(1);
-    }
-    48% {
-        left: 65%;
-        top: 15%;
-        transform: translateY(-50%) rotate(0deg) scaleX(1);
-    }
-    52% {
-        left: 65%;
-        top: 15%;
-        transform: translateY(-50%) rotate(0deg) scaleX(-1);
-    }
-    75% {
-        left: 38%;
-        top: 37%;
-        transform: translateY(-50%) rotate(8deg) scaleX(-1);
-    }
-    92% {
-        left: 12%;
-        top: 58%;
-        transform: translateY(-50%) rotate(5deg) scaleX(-1);
-    }
-    100% {
-        left: 5%;
-        top: 68%;
-        transform: translateY(-50%) rotate(0deg) scaleX(1);
-    }
-}
-
-@keyframes trailFlight {
-    0% { width: 0; opacity: 0; transform: rotate(-15deg); }
-    40% { width: 65%; opacity: .9; }
-    50% { width: 70%; opacity: 1; }
-    75% { width: 35%; opacity: .7; transform: rotate(10deg); }
-    100% { width: 0; opacity: 0; }
-}
-
-.status {
-    text-align: center;
-    color: #ff737b;
-    font-size: 12px;
-    margin-top: 12px;
-}
-
-.prediction {
-    text-align: center;
-    padding: 20px 10px;
-    border: 1px solid #87313c;
-    border-radius: 12px;
-    background: #24131d;
-}
-
-.prediction .label { color: #ff7c85; font-size: 13px; }
-
-.prediction .value {
-    font-size: 34px;
-    font-weight: bold;
-    margin: 10px 0;
-}
-
-.note { font-size: 12px; color: #aeb9ca; line-height: 1.5; }
-
-button {
-    width: 100%;
-    padding: 14px;
-    border: 0;
-    border-radius: 9px;
-    background: #e52f40;
-    color: white;
-    font-size: 15px;
-    font-weight: bold;
-    cursor: pointer;
-}
-
-button:active { opacity: .8; }
-
-input {
-    width: 100%;
-    padding: 14px;
-    border-radius: 9px;
-    border: 1px solid #45536a;
-    background: #091221;
-    color: white;
-    font-size: 17px;
-    margin: 9px 0;
-}
-
-.grid {
-    display: grid;
-    grid-template-columns: repeat(2, 1fr);
-    gap: 10px;
-}
-
-.stat {
-    background: #0b1525;
-    padding: 13px;
-    border-radius: 10px;
-    border: 1px solid #29364c;
-}
-
-.stat small { display: block; color: #9eacc0; font-size: 11px; }
-.stat strong { display: block; font-size: 19px; margin-top: 7px; }
-
-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-td, th { padding: 10px 5px; border-bottom: 1px solid #29364c; text-align: left; }
-th { color: #aeb9ca; }
-
-footer {
-    text-align: center;
-    color: #8996aa;
-    font-size: 11px;
-    padding: 18px;
-}
-
-@media (max-width: 380px) {
-    .robot { width: 105px; height: 105px; }
-    .robot-zone { height: 200px; }
-}
+button{border:0;border-radius:11px;background:#e9273b;color:white;padding:14px;font-weight:bold;width:100%;margin-top:12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.stat{background:#202b3b;padding:12px;border-radius:12px}
+.stat b{display:block;font-size:21px;margin-top:7px}
+form input{width:100%;padding:12px;background:#101824;border:1px solid #465269;border-radius:9px;color:white;margin:8px 0}
+.history{display:flex;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #354052;font-size:12px}
+.green{color:#45dca2}
+.orange{color:#ff9d62}
+.notice{font-size:10px;color:#9ba7ba;line-height:1.5;margin-top:10px}
+@media(max-width:430px){.hero{grid-template-columns:1fr}.number{font-size:38px}}
 </style>
 </head>
-
 <body>
-<div class="container">
-
+<main>
 <header>
-    <h1>🤖 JETX PREDICTOR PRO</h1>
-    <div class="subtitle">Analyse statistique JetX — 1WIN Côte d'Ivoire</div>
+<h1>🤖 JETX PREDICTOR PRO</h1>
+<small>Analyse statistique JetX — 1WIN Côte d'Ivoire</small>
 </header>
 
 <section class="card">
-    <h2>ROBOT EN ANALYSE</h2>
-
-    <div class="robot-zone" id="robotZone"
-         data-start-flight="{{ '1' if animate else '0' }}">
-
-        <span class="point point-b">POINT B</span>
-        <span class="point point-a">POINT A</span>
-
-        <div class="flight-trail"></div>
-
-        <img class="robot"
-             src="{{ url_for('static', filename='mascotte.svg') }}?v=4"
-             alt="Robot futuriste JetX">
-
-    </div>
-
-    <div class="status" id="robotStatus">
-        {% if animate %}
-        PROPULSION ACTIVÉE — ANALYSE EN COURS
-        {% else %}
-        ROBOT EN ATTENTE — PRÊT AU DÉCOLLAGE
-        {% endif %}
-    </div>
-</section>
-
-<section class="card">
-    <h2>PRÉDICTION STATISTIQUE</h2>
-
-    <div class="prediction">
-        <div class="label">INDICATEUR HISTORIQUE</div>
-        <div class="value">
-            {% if stats.median is not none %}
-                {{ "%.2f"|format(stats.median) }}x
-            {% else %}
-                En attente
-            {% endif %}
-        </div>
-        <div class="note">
-            Médiane des 100 derniers résultats enregistrés.
-            Cette valeur décrit l'historique et ne prédit pas
-            le prochain multiplicateur.
-        </div>
-    </div>
-
-    <form method="POST" action="/predire" style="margin-top:14px">
-        <button type="submit">LANCER LA PRÉDICTION</button>
-    </form>
-</section>
-
-<section class="card">
-    <h2>ENREGISTRER UN RÉSULTAT</h2>
-    <form method="POST" action="/ajouter">
-        <input type="number" name="multiplier"
-               min="0.01" max="100000" step="0.01"
-               placeholder="Exemple : 2.45" required>
-        <button type="submit">ENREGISTRER LE RÉSULTAT</button>
-    </form>
-</section>
-
-<section class="card">
-    <h2>STATISTIQUES HISTORIQUES</h2>
-
-    <div class="grid">
-        <div class="stat"><small>Résultats enregistrés</small><strong>{{ stats.total }}</strong></div>
-        <div class="stat"><small>Moyenne historique</small><strong>{{ "%.2f"|format(stats.average) if stats.average is not none else "—" }}</strong></div>
-        <div class="stat"><small>Minimum</small><strong>{{ "%.2f"|format(stats.minimum) if stats.minimum is not none else "—" }}</strong></div>
-        <div class="stat"><small>Maximum</small><strong>{{ "%.2f"|format(stats.maximum) if stats.maximum is not none else "—" }}</strong></div>
-        <div class="stat"><small>Fréquence inférieure à 2x</small><strong>{{ "%.1f"|format(stats.under2) }}%</strong></div>
-        <div class="stat"><small>Fréquence de 2x à 5x</small><strong>{{ "%.1f"|format(stats.between2and5) }}%</strong></div>
-        <div class="stat"><small>Fréquence supérieure ou égale à 5x</small><strong>{{ "%.1f"|format(stats.over5) }}%</strong></div>
-    </div>
-</section>
-
-<section class="card">
-    <h2>HISTORIQUE DES RÉSULTATS</h2>
-
-    {% if results %}
-    <table>
-        <thead><tr><th>Multiplicateur</th><th>Date et heure</th></tr></thead>
-        <tbody>
-        {% for item in results %}
-        <tr>
-            <td>{{ "%.2f"|format(item.multiplier) }}x</td>
-            <td>{{ item.created_at }}</td>
-        </tr>
-        {% endfor %}
-        </tbody>
-    </table>
-    {% else %}
-    <p class="note">Aucun résultat enregistré pour le moment.</p>
-    {% endif %}
-</section>
-
-<footer>
-    Serveur connecté · Source : saisie manuelle<br>
-    Les statistiques historiques ne garantissent pas le résultat du prochain tour.
-</footer>
-
+<div class="hero">
+<div class="card pred">
+<h2>PRÉDICTION</h2>
+<div class="number">
+{% if s.pred is not none %}{{ "%.2f"|format(s.pred) }}x{% else %}—{% endif %}
+</div>
+<div class="muted">Médiane des {{ s.count }} derniers résultats.</div>
+<div class="muted" style="margin-top:14px">Confiance de l'échantillon</div>
+<b>{{ s.confidence }}%</b>
+<div class="bar"><div class="fill" style="width:{{ s.confidence }}%"></div></div>
+<div class="muted">{{ s.count }} résultat(s) sur 100</div>
 </div>
 
+<div class="robotbox">
+<h2>ROBOT ANALYSTE</h2>
+<div class="robotzone {% if animate %}active{% endif %}" id="robot">
+<img class="robot" src="/static/mascotte.svg?v=5" alt="Robot JetX">
+</div>
+<div class="muted" id="robotStatus">
+{% if animate %}Analyse en cours...{% else %}En attente{% endif %}
+</div>
+</div>
+</div>
+
+<form action="/predire" method="POST">
+<button type="submit">🚀 LANCER LA PRÉDICTION</button>
+</form>
+</section>
+
+<h2>INDICATEURS HISTORIQUES</h2>
+<div class="grid">
+<div class="stat"><small>MOYENNE</small><b>{{ "%.2f"|format(s.avg) if s.avg is not none else "—" }}{% if s.avg is not none %}x{% endif %}</b></div>
+<div class="stat"><small>MÉDIANE</small><b>{{ "%.2f"|format(s.med) if s.med is not none else "—" }}{% if s.med is not none %}x{% endif %}</b></div>
+<div class="stat"><small>MINIMUM</small><b>{{ "%.2f"|format(s.low) if s.low is not none else "—" }}{% if s.low is not none %}x{% endif %}</b></div>
+<div class="stat"><small>MAXIMUM</small><b>{{ "%.2f"|format(s.high) if s.high is not none else "—" }}{% if s.high is not none %}x{% endif %}</b></div>
+</div>
+
+<section class="card" style="margin-top:13px">
+<h2>FRÉQUENCE HISTORIQUE ≥ 2x</h2>
+<b class="green">{{ "%.1f"|format(s.freq) }}%</b>
+<div class="bar"><div class="fill" style="width:{{ s.freq }}%"></div></div>
+</section>
+
+<section class="card">
+<h2>ENREGISTRER UN RÉSULTAT</h2>
+<form action="/ajouter" method="POST">
+<input name="multiplier" type="number" min="1" max="1000000" step="0.01" placeholder="Multiplicateur observé : ex. 2.45" required>
+<button type="submit">ENREGISTRER</button>
+</form>
+</section>
+
+<section class="card">
+<h2>DERNIERS RÉSULTATS</h2>
+{% for r in rows %}
+<div class="history">
+<span>{{ r.created_at }}</span>
+<b class="{% if r.multiplier >= 2 %}green{% else %}orange{% endif %}">{{ "%.2f"|format(r.multiplier) }}x</b>
+</div>
+{% else %}
+<div class="muted">Aucun résultat enregistré.</div>
+{% endfor %}
+</section>
+
+<p class="notice">
+La confiance indique uniquement la quantité de données disponibles.
+La médiane et les statistiques décrivent le passé et ne garantissent
+pas le prochain multiplicateur. JetX reste un jeu de hasard.
+</p>
+</main>
+
 <script>
-document.addEventListener("DOMContentLoaded", function () {
-    const zone = document.getElementById("robotZone");
-    const status = document.getElementById("robotStatus");
-
-    if (!zone || zone.dataset.startFlight !== "1") {
-        return;
-    }
-
-    // Force le navigateur à redémarrer l'animation.
+const zone=document.getElementById("robot");
+const status=document.getElementById("robotStatus");
+if(zone && zone.classList.contains("active")){
+  zone.classList.remove("active");
+  void zone.offsetWidth;
+  requestAnimationFrame(()=>zone.classList.add("active"));
+  setTimeout(()=>{
     zone.classList.remove("active");
-    void zone.offsetWidth;
-
-    requestAnimationFrame(function () {
-        zone.classList.add("active");
-    });
-
-    window.setTimeout(function () {
-        zone.classList.remove("active");
-        status.textContent = "ROBOT EN ATTENTE — PRÊT AU DÉCOLLAGE";
-    }, 6200);
-});
+    if(status) status.textContent="Analyse terminée — en attente";
+  },6200);
+}
 </script>
-
 </body>
 </html>
 """
 
 
-@app.route("/", methods=["GET"])
-def index():
-    rows = get_results()
-    values = [float(row["multiplier"]) for row in rows]
-    stats = get_stats(values)
-
+@app.route("/")
+def home():
     return render_template_string(
-        PAGE, stats=stats, results=rows, animate=False
+        PAGE, s=stats(), rows=history(15), animate=False
     )
 
 
 @app.route("/predire", methods=["POST"])
 def predire():
-    rows = get_results()
-    values = [float(row["multiplier"]) for row in rows]
-    stats = get_stats(values)
-
     return render_template_string(
-        PAGE, stats=stats, results=rows, animate=True
+        PAGE, s=stats(), rows=history(15), animate=True
     )
 
 
 @app.route("/ajouter", methods=["POST"])
 @app.route("/add", methods=["POST"])
 def ajouter():
-    raw = request.form.get("multiplier", "").replace(",", ".")
-
     try:
-        value = float(raw)
-        if value <= 0 or value > 100000:
-            return "Multiplicateur invalide.", 400
+        value = float(request.form.get("multiplier", "").replace(",", "."))
+        if not 1 <= value <= 1000000:
+            return "Multiplicateur invalide", 400
     except (ValueError, TypeError):
-        return "Valeur invalide.", 400
+        return "Valeur invalide", 400
 
-    conn = get_db()
+    conn = connect()
     conn.execute(
         "INSERT INTO results (multiplier, created_at) VALUES (?, ?)",
         (value, datetime.now(TZ).strftime("%d/%m/%Y %H:%M:%S"))
     )
     conn.commit()
     conn.close()
-
-    return redirect(url_for("index"))
+    return redirect("/")
 
 
 @app.route("/api/status")
 def api_status():
-    rows = get_results()
-
+    s = stats()
     return jsonify({
-        "application": APP_NAME,
-        "version": "4.1",
+        "application": "JETX PREDICTOR PRO",
+        "version": "5.1",
         "status": "OK",
-        "plateforme": PLATEFORME,
-        "jeu": JEU,
+        "jeu": "JetX",
+        "plateforme": "1WIN Côte d'Ivoire",
         "source_donnees": "Saisie manuelle",
         "collecteur_connecte": False,
-        "resultats_enregistres": len(rows),
-        "robot_animation": "Vol ascendant horizontal avec retour"
+        "automatisation": "Non configurée",
+        "resultats_enregistres": s["count"],
+        "confiance_echantillon": s["confidence"]
     })
 
 
 @app.route("/health")
 def health():
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "healthy"})
+
+
+with app.app_context():
+    conn = connect()
+    conn.close()
 
 
 if __name__ == "__main__":
-    app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 5000))
-    )
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)))
     
