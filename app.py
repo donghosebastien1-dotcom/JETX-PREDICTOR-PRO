@@ -1,4 +1,3 @@
-
 import os
 import sqlite3
 from datetime import datetime
@@ -95,8 +94,7 @@ TEMPLATE = r"""
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport"
-      content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 
 <title>JETX PREDICTOR PRO</title>
 
@@ -108,8 +106,9 @@ TEMPLATE = r"""
 body {
     margin: 0;
     padding: 18px 12px 35px;
-    background:
-        radial-gradient(circle at top, #192b4d, #050914 65%);
+    background: radial-gradient(
+        circle at top, #192b4d, #050914 65%
+    );
     color: #f5f7ff;
     font-family: Arial, sans-serif;
 }
@@ -159,7 +158,9 @@ header p {
     margin-top: 0;
 }
 
-/* ROBOT ET VOL HORIZONTAL */
+/* =====================================
+   ROBOT JETX : VOL HORIZONTAL ET VERTICAL
+   ===================================== */
 
 .robot-zone {
     position: relative;
@@ -185,15 +186,17 @@ header p {
     font-weight: bold;
     letter-spacing: 2px;
     text-shadow: 0 0 10px red;
+    z-index: 4;
 }
+
+/* Traînée lumineuse */
 
 .flight-track {
     position: absolute;
-    left: 8%;
-    right: 8%;
-    top: 50%;
+    left: 5%;
+    right: 5%;
+    top: 55%;
     height: 3px;
-    transform: translateY(-50%);
     background: linear-gradient(
         90deg,
         transparent,
@@ -206,6 +209,25 @@ header p {
     opacity: .65;
 }
 
+/* Lumière qui suit le robot */
+
+.flight-light {
+    position: absolute;
+    width: 100px;
+    height: 7px;
+    left: 50%;
+    top: 50%;
+    margin-left: -50px;
+    margin-top: 0;
+    border-radius: 50%;
+    background: #ff3333;
+    filter: blur(9px);
+    z-index: 1;
+    animation: lightFlight 5s ease-in-out infinite;
+}
+
+/* Robot animé */
+
 .robot {
     position: absolute;
     width: 112px;
@@ -217,60 +239,125 @@ header p {
     margin-top: -48px;
     z-index: 2;
 
-    filter:
-        hue-rotate(135deg)
-        saturate(2)
-        drop-shadow(0 0 12px #ff2020);
+    filter: drop-shadow(0 0 12px #ff2020);
 
     animation: robotFlight 5s ease-in-out infinite;
+    transform-origin: center center;
+    will-change: transform;
 }
+
+/* Mouvement horizontal + montée + descente + inclinaison */
 
 @keyframes robotFlight {
     0% {
-        transform: translateX(-105px);
+        transform: translate(-105px, 12px) rotate(-8deg);
+    }
+
+    12% {
+        transform: translate(-75px, 0px) rotate(-5deg);
+    }
+
+    25% {
+        transform: translate(-35px, -12px) rotate(-3deg);
+    }
+
+    37% {
+        transform: translate(35px, -18px) rotate(2deg);
     }
 
     50% {
-        transform: translateX(105px);
+        transform: translate(105px, -10px) rotate(7deg);
+    }
+
+    62% {
+        transform: translate(75px, 5px) rotate(4deg);
+    }
+
+    75% {
+        transform: translate(35px, 14px) rotate(-2deg);
+    }
+
+    87% {
+        transform: translate(-35px, 20px) rotate(-6deg);
     }
 
     100% {
-        transform: translateX(-105px);
+        transform: translate(-105px, 12px) rotate(-8deg);
     }
 }
 
-.flight-light {
-    position: absolute;
-    width: 100px;
-    height: 5px;
-    border-radius: 50%;
-    background: #ff3333;
-    filter: blur(9px);
-    animation: lightFlight 5s ease-in-out infinite;
-}
+/* Traînée synchronisée avec le robot */
 
 @keyframes lightFlight {
     0% {
-        transform: translateX(-105px);
+        transform: translate(-105px, 12px);
+        opacity: .5;
+    }
+
+    25% {
+        transform: translate(-35px, -12px);
+        opacity: .9;
     }
 
     50% {
-        transform: translateX(105px);
+        transform: translate(105px, -10px);
+        opacity: .6;
+    }
+
+    75% {
+        transform: translate(35px, 14px);
+        opacity: .9;
     }
 
     100% {
-        transform: translateX(-105px);
+        transform: translate(-105px, 12px);
+        opacity: .5;
+    }
+}
+
+/* Mouvement de propulsion lumineux */
+
+.robot-zone::after {
+    content: "";
+    position: absolute;
+    width: 35px;
+    height: 35px;
+    left: 50%;
+    top: 50%;
+    margin-left: -18px;
+    margin-top: 10px;
+    border-radius: 50%;
+    background: radial-gradient(
+        circle,
+        rgba(255, 50, 50, .25),
+        transparent 70%
+    );
+    animation: propulsionPulse .7s ease-in-out infinite alternate;
+}
+
+@keyframes propulsionPulse {
+    from {
+        opacity: .35;
+        transform: scale(.7);
+    }
+
+    to {
+        opacity: 1;
+        transform: scale(1.5);
     }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .robot,
-    .flight-light {
+    .flight-light,
+    .robot-zone::after {
         animation: none;
     }
 }
 
-/* FENETRE DU RESULTAT */
+/* =====================================
+   FENETRE DU RESULTAT
+   ===================================== */
 
 .result-window {
     text-align: center;
@@ -443,7 +530,7 @@ footer {
         <img
             class="robot"
             src="/static/mascotte.svg"
-            alt="Robot rouge JETX"
+            alt="Robot rouge JETX en vol"
         >
     </div>
 
@@ -634,7 +721,6 @@ def index():
     results = get_results(30)
     all_rows = get_results()
 
-    # Les résultats sont classés du plus récent au plus ancien.
     values = [
         float(r["multiplier"])
         for r in all_rows
@@ -704,14 +790,14 @@ def status():
 
     return jsonify({
         "application": "JETX PREDICTOR PRO",
-        "version": "2.0",
+        "version": "2.1",
         "status": "OK",
         "plateforme": "1WIN Côte d'Ivoire",
         "jeu": "JetX",
         "resultats_enregistres": len(rows),
         "source_donnees": "Saisie manuelle",
         "collecteur_automatique": False,
-        "robot_animation": "Vol horizontal rouge",
+        "robot_animation": "Vol horizontal, vertical et incliné",
         "timezone": "Africa/Abidjan"
     })
 
