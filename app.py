@@ -1,3 +1,4 @@
+
 import os
 import sqlite3
 from datetime import datetime
@@ -32,22 +33,55 @@ def history(limit=100):
     return [dict(r) for r in rows]
 
 
-def stats():
-    values = [float(r["multiplier"]) for r in history(100)]
+def analyse():
+    conn = connect()
+    rows = conn.execute(
+        "SELECT multiplier FROM results ORDER BY id ASC"
+    ).fetchall()
+    conn.close()
+
+    values = [float(r["multiplier"]) for r in rows]
     n = len(values)
 
     if not n:
-        return dict(pred=None, avg=None, med=None, low=None,
-                    high=None, freq=0, confidence=0, count=0)
+        return dict(pred=None, avg=None, med=None, low=None, high=None,
+                    freq=0, rate=None, tests=0, level="En attente")
+
+    target = median(values[-100:])
+    hits = 0
+    tests = 0
+
+    # Test historique : chaque ancienne cible est calculée
+    # uniquement avec les résultats qui la précèdent.
+    for i in range(3, n):
+        old_target = median(values[max(0, i-100):i])
+        tests += 1
+        if values[i] >= old_target:
+            hits += 1
+
+    rate = (hits / tests * 100) if tests else None
+
+    if tests < 10:
+        level = "Données insuffisantes"
+        rate = None
+    elif rate >= 70:
+        level = "Élevée"
+    elif rate >= 55:
+        level = "Moyenne"
+    else:
+        level = "Faible"
 
     return dict(
-        pred=median(values),
-        avg=mean(values),
-        med=median(values),
-        low=min(values),
-        high=max(values),
-        freq=100 * sum(v >= 2 for v in values) / n,
-        confidence=min(n, 100),
+        pred=target,
+        avg=mean(values[-100:]),
+        med=target,
+        low=min(values[-100:]),
+        high=max(values[-100:]),
+        freq=sum(v >= 2 for v in values[-100:]) /
+             len(values[-100:]) * 100,
+        rate=rate,
+        tests=tests,
+        level=level,
         count=n
     )
 
@@ -61,18 +95,16 @@ PAGE = """
 <title>JETX PREDICTOR PRO</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;padding:12px;background:#10141e;color:#fff;font-family:Arial}
+body{margin:0;padding:12px;background:#10141e;color:white;font-family:Arial}
 main{max-width:700px;margin:auto}
 header{padding:12px 4px 18px}
-h1{font-size:21px;margin:0;color:#fff}
+h1{font-size:21px;margin:0}
 small,.muted{color:#9ba7ba;font-size:11px}
 .card{background:#1c2432;border:1px solid #303b4c;border-radius:16px;padding:15px;margin-bottom:13px}
 h2{font-size:12px;color:#ff6978;letter-spacing:1px;margin:0 0 12px}
 .hero{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.pred{background:#321c28;border:1px solid #873344}
-.number{font-size:42px;font-weight:bold;color:#fff;margin:12px 0}
-.bar{height:8px;background:#10141e;border-radius:10px;overflow:hidden;margin:8px 0}
-.fill{height:100%;background:linear-gradient(90deg,#ed2638,#ff9850)}
+.pred{background:#321c28;border-color:#873344}
+.number{font-size:42px;font-weight:bold;margin:12px 0}
 .robotbox{background:#111824;border-radius:12px;padding:10px;overflow:hidden}
 .robotzone{height:125px;position:relative;overflow:hidden}
 .robot{position:absolute;width:110px;height:105px;object-fit:contain;left:3%;top:8px}
@@ -86,15 +118,17 @@ h2{font-size:12px;color:#ff6978;letter-spacing:1px;margin:0 0 12px}
 100%{left:3%;top:8px;transform:scaleX(1)}
 }
 button{border:0;border-radius:11px;background:#e9273b;color:white;padding:14px;font-weight:bold;width:100%;margin-top:12px}
+.bar{height:9px;background:#10141e;border-radius:10px;overflow:hidden;margin:9px 0}
+.fill{height:100%;background:linear-gradient(90deg,#ed2638,#ff9850)}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
 .stat{background:#202b3b;padding:12px;border-radius:12px}
 .stat b{display:block;font-size:21px;margin-top:7px}
-form input{width:100%;padding:12px;background:#101824;border:1px solid #465269;border-radius:9px;color:white;margin:8px 0}
+input{width:100%;padding:12px;background:#101824;border:1px solid #465269;border-radius:9px;color:white;margin:8px 0}
 .history{display:flex;justify-content:space-between;padding:10px 4px;border-bottom:1px solid #354052;font-size:12px}
 .green{color:#45dca2}
 .orange{color:#ff9d62}
 .notice{font-size:10px;color:#9ba7ba;line-height:1.5;margin-top:10px}
-@media(max-width:430px){.hero{grid-template-columns:1fr}.number{font-size:38px}}
+@media(max-width:430px){.hero{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -111,23 +145,34 @@ form input{width:100%;padding:12px;background:#101824;border:1px solid #465269;b
 <div class="number">
 {% if s.pred is not none %}{{ "%.2f"|format(s.pred) }}x{% else %}—{% endif %}
 </div>
-<div class="muted">Médiane des {{ s.count }} derniers résultats.</div>
-<div class="muted" style="margin-top:14px">Confiance de l'échantillon</div>
-<b>{{ s.confidence }}%</b>
-<div class="bar"><div class="fill" style="width:{{ s.confidence }}%"></div></div>
-<div class="muted">{{ s.count }} résultat(s) sur 100</div>
+<div class="muted">Cible calculée avec la médiane historique.</div>
 </div>
 
 <div class="robotbox">
 <h2>ROBOT ANALYSTE</h2>
 <div class="robotzone {% if animate %}active{% endif %}" id="robot">
-<img class="robot" src="/static/mascotte.svg?v=5" alt="Robot JetX">
+<img class="robot" src="/static/mascotte.svg?v=6" alt="Robot JetX">
 </div>
 <div class="muted" id="robotStatus">
 {% if animate %}Analyse en cours...{% else %}En attente{% endif %}
 </div>
 </div>
 </div>
+
+<section class="card" style="margin-top:12px;background:#202b3b">
+<h2>TAUX HISTORIQUE DE RÉUSSITE DE LA CIBLE</h2>
+{% if s.rate is not none %}
+<div class="number {% if s.rate >= 70 %}green{% elif s.rate >= 55 %}orange{% endif %}">
+{{ "%.1f"|format(s.rate) }}%
+</div>
+<b>{{ s.level }}</b>
+<div class="bar"><div class="fill" style="width:{{ s.rate }}%"></div></div>
+{% else %}
+<div class="number">—</div>
+<b class="orange">Confiance non établie</b>
+{% endif %}
+<div class="muted">{{ s.tests }} tests historiques effectués (10 minimum requis).</div>
+</section>
 
 <form action="/predire" method="POST">
 <button type="submit">🚀 LANCER LA PRÉDICTION</button>
@@ -169,9 +214,10 @@ form input{width:100%;padding:12px;background:#101824;border:1px solid #465269;b
 </section>
 
 <p class="notice">
-La confiance indique uniquement la quantité de données disponibles.
-La médiane et les statistiques décrivent le passé et ne garantissent
-pas le prochain multiplicateur. JetX reste un jeu de hasard.
+Le taux affiché est calculé en testant rétrospectivement la cible médiane :
+un test réussit si le résultat suivant atteint ou dépasse la cible.
+Il mesure une performance historique, pas la probabilité réelle du prochain tour.
+JetX reste un jeu de hasard.
 </p>
 </main>
 
@@ -196,14 +242,14 @@ if(zone && zone.classList.contains("active")){
 @app.route("/")
 def home():
     return render_template_string(
-        PAGE, s=stats(), rows=history(15), animate=False
+        PAGE, s=analyse(), rows=history(15), animate=False
     )
 
 
 @app.route("/predire", methods=["POST"])
 def predire():
     return render_template_string(
-        PAGE, s=stats(), rows=history(15), animate=True
+        PAGE, s=analyse(), rows=history(15), animate=True
     )
 
 
@@ -229,18 +275,20 @@ def ajouter():
 
 @app.route("/api/status")
 def api_status():
-    s = stats()
+    s = analyse()
     return jsonify({
         "application": "JETX PREDICTOR PRO",
-        "version": "5.1",
+        "version": "5.2",
         "status": "OK",
         "jeu": "JetX",
         "plateforme": "1WIN Côte d'Ivoire",
         "source_donnees": "Saisie manuelle",
         "collecteur_connecte": False,
         "automatisation": "Non configurée",
-        "resultats_enregistres": s["count"],
-        "confiance_echantillon": s["confidence"]
+        "resultats_enregistres": s.get("count", 0),
+        "tests_historiques": s["tests"],
+        "taux_historique": s["rate"],
+        "niveau": s["level"]
     })
 
 
