@@ -1,24 +1,79 @@
-
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 240">
   <defs>
-    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#36d9ff"/>
-      <stop offset="100%" stop-color="#1455d9"/>
+    <linearGradient id="armor" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#b9c5d4"/>
     </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff5555"/>
+      <stop offset="1" stop-color="#a90018"/>
+    </linearGradient>
+    <linearGradient id="flame" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0" stop-color="#fff8a0"/>
+      <stop offset=".45" stop-color="#ff9d16"/>
+      <stop offset="1" stop-color="#ff2020" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="glow">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
   </defs>
-  <ellipse cx="150" cy="270" rx="75" ry="13" fill="#168cff" opacity=".25"/>
-  <path d="M150 28 V12 M135 12 H165" stroke="#36d9ff" stroke-width="7" stroke-linecap="round"/>
-  <circle cx="150" cy="28" r="9" fill="#35f4ff"/>
-  <rect x="67" y="65" width="166" height="137" rx="38" fill="url(#body)" stroke="#9cf5ff" stroke-width="5"/>
-  <rect x="83" y="83" width="134" height="91" rx="25" fill="#071a39"/>
-  <ellipse cx="119" cy="126" rx="13" ry="17" fill="#35f4ff"/>
-  <ellipse cx="181" cy="126" rx="13" ry="17" fill="#35f4ff"/>
-  <path d="M119 151 Q150 169 181 151" fill="none" stroke="#35f4ff" stroke-width="5" stroke-linecap="round"/>
-  <rect x="40" y="105" width="25" height="65" rx="12" fill="#258be8"/>
-  <rect x="235" y="105" width="25" height="65" rx="12" fill="#258be8"/>
-  <rect x="91" y="198" width="42" height="48" rx="15" fill="#258be8"/>
-  <rect x="167" y="198" width="42" height="48" rx="15" fill="#258be8"/>
-  <path d="M112 246 L100 261 M188 246 L200 261" stroke="#36d9ff" stroke-width="12" stroke-linecap="round"/>
-  <path d="M75 220 L40 235 M225 220 L260 235" stroke="#35f4ff" stroke-width="5" stroke-linecap="round" opacity=".8"/>
-</svg>
 
+  <!-- Traînées des propulseurs -->
+  <g filter="url(#glow)">
+    <path d="M115 105 Q55 85 8 112 Q58 108 115 119Z" fill="url(#flame)">
+      <animate attributeName="opacity" values=".65;1;.55" dur=".22s" repeatCount="indefinite"/>
+    </path>
+    <path d="M112 139 Q55 151 12 170 Q62 160 116 151Z" fill="url(#flame)">
+      <animate attributeName="opacity" values="1;.55;.9" dur=".3s" repeatCount="indefinite"/>
+    </path>
+  </g>
+
+  <!-- Corps du propulseur -->
+  <g transform="rotate(-8 180 120)">
+    <!-- Jetpack -->
+    <rect x="105" y="99" width="42" height="67" rx="13" fill="#303a4b" stroke="#f4f6fa" stroke-width="4"/>
+    <rect x="111" y="108" width="13" height="45" rx="6" fill="url(#red)"/>
+    <rect x="130" y="108" width="11" height="45" rx="5" fill="url(#red)"/>
+
+    <!-- Buses -->
+    <path d="M108 151 L94 159 L107 169 L120 163Z" fill="#697587" stroke="#fff" stroke-width="2"/>
+    <path d="M133 151 L120 159 L134 169 L147 163Z" fill="#697587" stroke="#fff" stroke-width="2"/>
+
+    <!-- Jambes -->
+    <path d="M166 153 L154 184 L169 193 L190 162Z" fill="url(#armor)" stroke="#344052" stroke-width="3"/>
+    <path d="M202 151 L208 181 L229 184 L228 154Z" fill="url(#armor)" stroke="#344052" stroke-width="3"/>
+    <path d="M153 181 L140 190 L164 198 L177 190Z" fill="url(#red)"/>
+    <path d="M207 179 L205 194 L235 194 L229 182Z" fill="url(#red)"/>
+
+    <!-- Torse -->
+    <path d="M148 91 Q176 75 211 91 L225 144 Q205 166 160 153 L141 125Z"
+          fill="url(#armor)" stroke="#303b4c" stroke-width="4"/>
+    <path d="M153 100 L179 91 L184 143 L160 148Z" fill="url(#red)"/>
+    <path d="M190 94 L211 100 L218 137 L193 144Z" fill="#e9edf3"/>
+    <path d="M176 111 L194 107 L197 127 L179 132Z" fill="#ff303b" stroke="#fff" stroke-width="2"/>
+
+    <!-- Bras tendu vers l'avant -->
+    <path d="M211 104 L240 91 L255 101 L226 123Z" fill="url(#armor)" stroke="#303b4c" stroke-width="3"/>
+    <path d="M239 91 L260 80 L271 89 L255 104Z" fill="url(#red)"/>
+    <path d="M270 84 L285 79 L291 89 L276 98Z" fill="#dce3ed" stroke="#303b4c" stroke-width="2"/>
+
+    <!-- Bras arrière -->
+    <path d="M151 112 L132 128 L143 143 L165 127Z" fill="url(#armor)" stroke="#303b4c" stroke-width="3"/>
+    <path d="M132 128 L119 139 L129 150 L145 140Z" fill="url(#red)"/>
+
+    <!-- Cou -->
+    <rect x="176" y="77" width="23" height="17" rx="6" fill="#687487"/>
+
+    <!-- Tête -->
+    <path d="M163 38 Q188 23 214 43 L225 67 L207 91 L170 85 L151 65Z"
+          fill="url(#armor)" stroke="#303b4c" stroke-width="4"/>
+    <path d="M158 54 Q184 37 215 52 L213 70 Q187 83 162 69Z" fill="#172436"/>
+    <path d="M171 57 L204 53 L203 66 L171 69Z" fill="#ff303c" filter="url(#glow)"/>
+    <path d="M168 39 L190 29 L211 42 L177 47Z" fill="url(#red)"/>
+    <circle cx="220" cy="60" r="4" fill="#fff"/>
+  </g>
+</svg>
